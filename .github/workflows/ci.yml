@@ -62,11 +62,11 @@ jobs:
       - name: Lint (default)
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.13.2
+          version: v2.16.0
       - name: Lint (payments, torrent)
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.13.2
+          version: v2.16.0
           args: --build-tags=payments,torrent
 
   # govulncheck checks reachable calls into known-vulnerable symbols, not
