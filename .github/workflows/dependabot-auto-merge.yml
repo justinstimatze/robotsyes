@@ -1,15 +1,13 @@
 name: dependabot-auto-merge
-# Auto-merge Dependabot PRs once every required check has passed. main
-# now has real branch protection (6 required status checks split across
-# the `ci` and `docker` workflows — see ci.yml and docker.yml) — this
-# listens for EITHER workflow to complete and attempts a merge each
-# time. Whichever of the two finishes last is the one that actually
-# succeeds; an attempt while the other is still pending is rejected by
-# GitHub itself and treated as expected, not a failure (see the
-# if/else below).
+# Merge a Dependabot PR once the `ci` workflow has passed on it, unless the
+# bump crosses a major version (parsed from the PR title; grouped or unparseable
+# titles stay open for a person). Runs on workflow_run because GitHub blocks
+# pull_request_target on public repos by default. Uses --auto so any other
+# required checks in a ruleset still gate the merge; repos with no ruleset
+# merge directly, since CI has already passed by the time this runs.
 on:
   workflow_run:
-    workflows: ["ci", "docker"]
+    workflows: ["ci"]
     types: [completed]
 permissions:
   contents: write
@@ -22,7 +20,7 @@ jobs:
       github.event.workflow_run.actor.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
-      - name: Merge the PR if all required checks passed and it's a non-major bump
+      - name: Merge the PR if it is a non-major bump
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -32,12 +30,11 @@ jobs:
           pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,title --jq '.[0] // empty')
           [ -n "$pr" ] || { echo "no open PR for $BRANCH"; exit 0; }
           num=$(echo "$pr" | jq -r .number); title=$(echo "$pr" | jq -r .title)
-          from=$(echo "$title" | sed -nE 's/.* from ([0-9]+)\.[0-9].* to .*/\1/p')
-          to=$(echo "$title"   | sed -nE 's/.* to ([0-9]+)\.[0-9].*/\1/p')
-          if [ -z "$from" ] || [ -z "$to" ]; then echo "unparseable title, manual: $title"; exit 0; fi
-          if [ "$from" != "$to" ]; then echo "major bump $from->$to, manual: $title"; exit 0; fi
-          if gh pr merge "$num" --repo "$REPO" --squash --delete-branch; then
-            echo "merged #$num: $title"
-          else
-            echo "merge not accepted yet for #$num (other required checks likely still pending) -- the workflow that finishes last will retry this"
+          read -r fmaj fmin tmaj tmin < <(echo "$title" | sed -nE 's/.* from [^0-9]*([0-9]+)\.([0-9]+).* to [^0-9]*([0-9]+)\.([0-9]+).*/\1 \2 \3 \4/p') || true
+          if [ -z "${fmaj:-}" ]; then echo "unparseable title, left for review: $title"; exit 0; fi
+          if [ "$fmaj" != "$tmaj" ] || { [ "$fmaj" = 0 ] && [ "$fmin" != "$tmin" ]; }; then
+            echo "major bump, left for review: $title"; exit 0
           fi
+          echo "merging #$num: $title"
+          gh pr merge "$num" --repo "$REPO" --squash --delete-branch --auto \
+            || gh pr merge "$num" --repo "$REPO" --squash --delete-branch
