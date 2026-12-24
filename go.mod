@@ -5,7 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/anacrolix/torrent v1.66.1
+	github.com/anacrolix/torrent v1.66.2
 	github.com/justinstimatze/chit v0.1.2
 	golang.org/x/net v0.65.0
 	gopkg.in/yaml.v3 v3.0.1
