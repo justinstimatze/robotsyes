@@ -27,16 +27,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,title --jq '.[0] // empty')
+          # A fork can use the same branch name, so take only Dependabot's own PR at the commit CI passed.
+          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --author app/dependabot --state open --json number,title,isCrossRepository,headRefOid \
+            --jq '[.[] | select((.isCrossRepository | not) and .headRefOid == env.HEAD_SHA)][0] // empty')
           [ -n "$pr" ] || { echo "no open PR for $BRANCH"; exit 0; }
           num=$(echo "$pr" | jq -r .number); title=$(echo "$pr" | jq -r .title)
           from=$(echo "$title" | sed -nE 's/.* from ([0-9]+)\.[0-9].* to .*/\1/p')
           to=$(echo "$title"   | sed -nE 's/.* to ([0-9]+)\.[0-9].*/\1/p')
           if [ -z "$from" ] || [ -z "$to" ]; then echo "unparseable title, manual: $title"; exit 0; fi
           if [ "$from" != "$to" ]; then echo "major bump $from->$to, manual: $title"; exit 0; fi
-          if gh pr merge "$num" --repo "$REPO" --squash --delete-branch; then
+          if gh pr merge "$num" --repo "$REPO" --squash --match-head-commit "$HEAD_SHA" --delete-branch; then
             echo "merged #$num: $title"
           else
             echo "merge not accepted yet for #$num (other required checks likely still pending) -- the workflow that finishes last will retry this"
